@@ -1,7 +1,7 @@
 ARQUITETURA — Sistema Manicure Vilma
 Documento de destino: docs/ARQUITETURA.md
 Versão: 1.0 — 04/12/2026
-Situação: arquitetura planejada para validação, anterior à implementação integral.
+Situação: base arquitetural v1 aprovada; decisões D01–D10 e XSS consolidadas para revisão final, sem implementação. Estudo das entidades e API.md precedem autorização para desenvolver.
 Objetivo: documentar as escolhas arquiteturais, explicar por que foram feitas e orientar a implementação em etapas, sem antecipar detalhes que pertencem ao modelo de dados ou aos contratos da API.
 Diretriz de organização: este documento define responsabilidades, componentes e fluxos. Não estabelece nomes de arquivos internos nem uma árvore detalhada de código, porque as estruturas ainda podem evoluir. As pastas principais do projeto já existem e devem ser preservadas.
 Diretriz de processo: não iniciar novas funcionalidades automaticamente pela simples leitura deste documento.
@@ -60,7 +60,7 @@ Uma futura evolução arquitetural dependerá de necessidades demonstradas por m
                                          |
                                          v
                                BACKEND ÚNICO FLASK
-                              (Render na fase de testes)
+                              (hospedagem a definir)
                          +-------------------------------+
                          | Autenticação e autorização    |
                          | Clientes e serviços           |
@@ -81,7 +81,7 @@ Uma futura evolução arquitetural dependerá de necessidades demonstradas por m
                                                         |
                                                         v
                                              TRANSCRIÇÃO + IA
-                                            (Gemini: avaliar)
+                                            (Google Gemini API)
 Leitura do diagrama: o WhatsApp e a IA são recursos externos coordenados pelo backend. A IA não se conecta diretamente ao banco e não substitui as regras de negócio. O diagrama é lógico: não implica que tarefas longas sejam executadas dentro da requisição HTTP.
 3.1 Responsabilidades por componente
 Componente	Responsabilidade	Não deve fazer
@@ -164,8 +164,12 @@ Limitação importante: deploy independente do banco não é garantia absoluta d
 - Confirmações concorrentes devem ser serializadas/controladas e verificadas no banco, considerando sobreposição por duração.
 - Ao confirmar uma solicitação, recusar de forma consistente outras pendentes com intervalos sobrepostos.
 - Pagamentos devem ser idempotentes: reprocessamento da mesma ação não cria nova entrada.
-- Histórico de preços, duração e mudanças de status deve permanecer preservado.
-O esquema, os índices, as restrições e as transações concretas serão definidos no documento de banco de dados.
+- Histórico de nome, preço, duração e estados permanece preservado. Ajustes autorizados ficam separados do preço histórico e do recebido.
+- Duplicata ativa é cliente + serviço + instante inicial em PENDENTE/CONFIRMADO, protegida por UNIQUE parcial. EXCLUDE GiST impede confirmados sobrepostos; confirmação, inclusive direta, e recusas automáticas compartilham transação.
+- Reagendamento cria sucessor atômico; falha mantém original. Crédito pode ser realocado por decisão explícita de Vilma, mesma cliente, origem/valor/data preservados e sem nova receita; exceções financeiras continuam pendentes.
+- Grade de 15 minutos respeita duração real. Mudança de jornada apenas sinaliza conflitos; pendência de serviço desativado requer revisão.
+- Cliente tem identidade interna e telefone principal com titularidade histórica; reativação/troca exige validação administrativa.
+Esquema, índices, restrições e transações estão documentados em BANCO_DE_DADOS.md v1.1 para revisão final e estudo; ainda não foram implementados/testados.
 7. Autenticação e segurança
 Este documento descreve responsabilidades; as regras completas de segurança pertencem à especificação de segurança.
 
@@ -184,6 +188,13 @@ Decisões obrigatórias já aprovadas:
 A sessão de duas horas e o limite de um dispositivo dizem respeito ao acesso ao painel web. O canal WhatsApp terá fluxo próprio de identificação de remetente, validação de webhook, restrição de operações e confirmação.
 
 Isso não cria uma segunda conta administrativa: a identidade da responsável continua sendo Vilma, e os eventos precisam indicar corretamente a origem.
+7.2 Proteções transversais consolidadas
+- Operação web crítica segura a identidade com lock compartilhado e revalida sessão; novo login/revogação usa lock incompatível. Commit anterior pode concluir antes da revogação; não prometer abortar efeitos já concluídos (SEGURANCA.md SEG-SES-002).
+- Recuperação pública de resposta exige contexto opaco validado, hash compatível e prazo; chave idempotente ou telefone sozinhos não expõem links (SEGURANCA.md SEG-API-004).
+- Proteção XSS é obrigatória: saída contextual, React/DOM seguro, validação no Flask, CSP e cabeçalhos. Vercel entrega cabeçalhos dos documentos estáticos; Flask os de suas respostas. CSP da API não protege automaticamente o HTML hospedado na Vercel (SEGURANCA.md SEG-XSS-001–008).
+- Validades: sessão 2h, recuperação 15min, link 30 dias após término, proposta administrativa 5min. Logs 90 dias/auditoria geral 12 meses são propostas de retenção; privacidade/backups/conservação final permanecem pendentes.
+- Proposta pronta tem prazo fixo desde emissão local do resumo; filas, entrega/leitura tardia e reenvios não renovam. Expirada exige novo resumo/proposta explícitos, invalidando anteriores (SEGURANCA.md SEG-WA-005).
+
 8. Experiência de uso e controle de requisições
 O painel será responsivo para computador e celular, com comportamento claro nos estados de carregamento, sucesso e falha.
 8.1 Regras para botões e operações
@@ -213,7 +224,7 @@ Terceiro número dedicado	Identidade do bot na WhatsApp Cloud API	Recebe mensage
 O número dedicado ainda será providenciado. Os dois fluxos administrativos podem coexistir com as mensagens enviadas às clientes no mesmo backend Flask, respeitando as regras e limites da Meta.
 9.2 Mensagens operacionais
 - Avisos de novas solicitações à Vilma, contendo os dados necessários.
-- Opções de confirmar/recusar com segunda confirmação, contato prévio com a cliente e nova checagem de disponibilidade.
+- Confirmar/recusar manualmente em duas etapas (resumo e autorização). Contato prévio obrigatório só para confirmar; recusas manuais/automáticas dispensam contato. Revalidar autorização, estado e disponibilidade.
 - Confirmações e recusas enviadas às clientes.
 - Lembretes de atendimento 24 horas antes, ou após confirmação feita quando faltarem menos de 24 horas, uma única vez.
 - Avisos de cancelamento e possibilidade de solicitação de cancelamento, respeitando antecedência de 24 horas.
@@ -231,7 +242,7 @@ Mensagens iniciadas pela empresa dependem de regras aplicáveis da Meta, templat
 10.1 Princípio de IA responsável
 A IA será uma camada de interpretação de linguagem, não uma administradora independente do sistema.
 
-Gemini API é a primeira opção de avaliação, com prioridade para recursos de testes gratuitos e, depois, para o menor custo que atenda requisitos de qualidade e privacidade. A escolha final depende de limites, termos de tratamento de dados e custos vigentes.
+A API do Google Gemini é o provedor escolhido para a futura integração. Modelo específico, limites, custos e condições de tratamento de dados serão definidos antes da integração; não presumir gratuidade.
 10.2 Fluxo arquitetural
 1. Vilma envia áudio do WhatsApp Business autorizado ao bot.
 2. A Meta entrega o evento ao webhook do Flask.
@@ -277,14 +288,15 @@ Não instalar Redis ou Celery preventivamente. Avaliar mecanismos simples compat
 - O horário de operação do salão é America/Sao_Paulo; armazenar instantes de forma consistente, preferencialmente em UTC, convertendo para apresentação e interpretação.
 - Um serviço web que adormece não é suficiente como executor único de tarefas com prazo. Em produção, deverá haver mecanismo ativo e confiável para dispará-las.
 12. Hospedagem, ambientes e publicação
-12.1 Decisões aprovadas
+12.1 Estratégia aprovada e fornecedores de referência
+A separação dos frontends e a necessidade de infraestrutura ativa/persistente estão aprovadas. Vercel permanece referência para os dois frontends; Render e Neon são candidatos. A hospedagem definitiva será escolhida depois: nenhum desses fornecedores é obrigatório para a arquitetura.
 Camada	Ambiente inicial	Produção
 Site público	Vercel	Vercel
 Painel administrativo	Vercel, em projeto independente	Vercel
-Flask	Render gratuita para desenvolvimento e testes	Serviço de API adequado e sempre ativo antes do uso real
-PostgreSQL	Avaliar Neon primeiro	PostgreSQL gerenciado com persistência, backups e restauração verificáveis
+Flask	Provedor a definir; Render gratuita é opção de testes	Serviço sempre ativo, fornecedor a definir antes do uso real
+PostgreSQL	Fornecedor a definir; Neon é candidato	PostgreSQL gerenciado com persistência, backups e restauração verificáveis
 Processador de tarefas	Ambiente de testes controlado	Executor confiável e disponível, independente do navegador
-IA	Avaliar camada gratuita de Gemini	Plano/modelo selecionado conforme custo, qualidade e tratamento de dados
+IA	API do Google Gemini escolhida; testes e custos a definir	Modelo/plano conforme custo, qualidade e tratamento de dados
 WhatsApp	Testar após núcleo do sistema	Meta Cloud API habilitada com número dedicado
 
 
@@ -361,17 +373,17 @@ ARQ-022	Domínios Vercel e API são diferentes	Estratégia escolhida de autentic
 
 
 16. Sequência de implementação e relação com o checklist
-Esta seção orienta a ordem, mas não substitui o checklist operacional. O progresso será registrado por tarefas e critérios de aceite; não marcar itens como concluídos apenas por existirem diretórios vazios.
+Numeração canônica 0–8, compartilhada com CHECKLIST.md e CLAUDE.md. Nesta etapa documental, v1 foi aprovada como base; v1.1 aguarda revisão final. Próximo: estudo individual de entidades, atributos, PKs/FKs e relacionamentos; depois API.md. Aprovação para implementar, desenvolvimento, testes e implantação são estados distintos; não concluir tarefas por diretórios vazios.
 Etapa	Entrega	Critério de conclusão
-0 — Documentação	Requisitos, regras, segurança, arquitetura, banco, API e checklist alinhados	Sem contradições relevantes nem decisões críticas ocultas
-1 — Banco e infraestrutura local	PostgreSQL, conexão segura, modelos, migrações e ambiente de testes	Persistência e migrações verificadas com dados de teste
-2 — Autenticação	Login local/Google, recuperação, sessões, cookies, CSRF e autorização	Testes de acesso, expiração e dispositivo único aprovados
-3 — Serviços e clientes	Cadastro, edição, desativação, histórico e contratos básicos da API	Operações válidas pelo painel, com segurança
-4 — Solicitações e agenda	Formulário, disponibilidade, regras de status, conflitos e links privados	Fluxos e concorrência testados
-5 — Financeiro e relatórios	Recebimentos, despesas, correções, reembolsos, dashboard e relatórios	Integridade e cálculos verificados
-6 — Produção do núcleo	Deploys, domínios/credenciais, banco persistente e backup diário	Sistema operável, seguro e recuperável sem WhatsApp
-7 — WhatsApp operacional	Número dedicado, webhooks, alertas, decisões, notificações e lembretes	Fluxos testados e tarefas confiáveis na infraestrutura ativa
-8 — IA por áudio	Transcrição, interpretação, confirmações, auditoria e comandos por módulos	Comandos autorizados/testados sem violar as mesmas regras do painel
+0 — Documentação	Consolidar decisões, estudar entidades e depois elaborar API.md	Revisão final e aprovação explícita antes da implementação
+1 — Banco e infraestrutura local	PostgreSQL, modelos e migrações	Persistência e integridade testadas em ambiente separado
+2 — Autenticação	Login local/Google, recuperação, cookies, CSRF e autorização	Sessões, revogação concorrente e acesso testados
+3 — Serviços e clientes	Catálogo, contatos históricos e cadastros	CRUD e reativação/titularidade conforme regras aprovadas
+4 — Solicitações e agenda	Disponibilidade, links, concorrência e estados	Fluxos, recusas, reagendamento e correções testados
+5 — Financeiro e relatórios	Recebimentos, ajustes, despesas, reembolsos e crédito	Exceções definidas; integridade e cálculos testados
+6 — Testes e deploy principal	Segurança, publicação, backups e monitoramento	Núcleo operável e recuperável sem WhatsApp/IA
+7 — WhatsApp operacional	Número dedicado, webhooks, decisões e mensagens	Autorização, deduplicação, tarefas e falhas testadas
+8 — IA por áudio	Gemini, propostas, confirmações e auditoria	Comandos autorizados/testados sem acesso direto ao banco
 
 
 Não avançar automaticamente: cada etapa depende de autorização explícita do responsável pelo projeto e deve apresentar evidências dos testes realizados.
@@ -379,8 +391,8 @@ Não avançar automaticamente: cada etapa depende de autorização explícita do
 17.1 Definido
 - Monólito modular Flask; frontends independentes.
 - Site público e painel administrativo na Vercel.
-- Render gratuita durante testes, migrando para infraestrutura adequada e sempre ativa antes da produção.
-- PostgreSQL, com Neon como primeira opção a avaliar.
+- Hospedagem não definida; Render gratuita é candidata de testes, sem compromisso de produção. Produção exige infraestrutura adequada e sempre ativa.
+- PostgreSQL independente do fornecedor; Neon é candidato de avaliação, não requisito de hospedagem.
 - SQLAlchemy e Alembic para persistência e migrações.
 - Backups automáticos diários.
 - Painel online, com bloqueio de botão, feedback e retentativas seguras.
@@ -392,9 +404,9 @@ Não avançar automaticamente: cada etapa depende de autorização explícita do
 2. Hospedagem de produção: provedor, preço e capacidade de executar API e tarefas de forma confiável.
 3. Neon e backups: plano escolhido, destino externo de cópias, retenção, agendamento, alertas e teste de restauração.
 4. Executor de tarefas: processo/serviço de produção, regras de reexecução e monitoramento.
-5. Banco: modelo relacional, índices, restrições, migrations e auditoria detalhada.
+5. Banco: estudar individualmente as 26 entidades e validar os ajustes de BANCO_DE_DADOS.md v1.1; migrações e testes só após aprovação explícita. Modelo já elaborado não significa implementado.
 6. API: endpoints, payloads, erros e autenticação de cada tipo de cliente/canal.
-7. IA: modelo/serviço final, custo, limites de áudio e política de retenção de mídia/transcrições.
+7. IA: modelo específico do Google Gemini já escolhido como provedor, custos, limites e retenção de mídia/transcrições.
 8. Meta: terceiro número, configuração da conta, disponibilidade de botões, templates e custos reais.
 Regra de gestão de pendências: não interpretar uma escolha “a avaliar” como decisão já homologada. O Claude deve sinalizar a decisão e não inventá-la.
 18. Instruções finais de implementação

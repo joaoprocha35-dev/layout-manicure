@@ -1,7 +1,7 @@
 SEGURANÇA — Sistema Manicure Vilma
 Documento: docs/SEGURANCA.md
-Versão: 1.0 — 16/11/2026
-Situação: especificação de segurança para revisão conjunta com os demais documentos; não autoriza iniciar a programação.
+Versão: 1.1 — consolidação de 11/12/2026; decisões D01–D10 e proteção XSS obrigatória
+Situação: controles consolidados documentalmente para revisão final; não implementados/testados. Estudo das entidades e posterior API.md precedem programação.
 Escopo: site público (frontend/), painel privado (paineladm/), API Flask (backend/), PostgreSQL e, na última fase, WhatsApp Cloud API.
 Documentos relacionados: REQUISITOS.md e REGRAS_NEGOCIO.md.
 Princípio: a API Flask é a autoridade para autenticação, autorização, validação e gravação de dados. A interface React nunca é uma barreira de segurança suficiente.
@@ -74,9 +74,11 @@ Nota de consistência: SEG-003 substitui a preferência anterior de sessão por 
     - O segundo login, seja por Google ou senha, revoga atomicamente a sessão anterior.
     - Computador e celular não podem manter sessões ativas simultaneamente.
     - A sessão invalidada recebe 401 ao fazer nova requisição, sem consultar dados privados.
-    - Adotar operação transacional/controle de concorrência para logins simultâneos.
+    - Login, logout, troca de senha e revogação adquirem guarda exclusiva sobre administradora; operação web crítica adquire guarda compartilhada sobre a mesma linha, revalida sessão atual/não revogada e prazo após o lock e conserva a guarda até commit/rollback. Depois bloqueia recursos na ordem comum de BANCO_DE_DADOS.md §12.1.
+    - Uma operação já protegida pode concluir antes da revogação; o novo login aguarda sua transação curta, revoga e só retorna sucesso após commit. Se revogação ganhar a guarda primeiro, a operação antiga é negada. Não permitir efeito crítico validado apenas antes da espera pelo lock.
+    - Revalidar expiração antes dos efeitos e da finalização; não renovar prazo. Guarda não recupera dados já enviados nem desfaz efeitos externos/commits anteriores; latência e commit em andamento não equivalem a cancelamento instantâneo. Não manter lock durante interação humana, rede ou IA.
       SEG-SES-003 — Atributos dos cookies
-    - HttpOnly: JavaScript não lê o cookie de sessão.
+    - HttpOnly: JavaScript não lê o cookie de sessão; isso sozinho não impede XSS nem requisições maliciosas dentro de uma sessão autenticada (SEG-XSS-006).
     - Secure: somente transmitir por HTTPS em produção.
     - SameSite=Lax: configuração-base recomendada para subdomínios do mesmo site, sujeita à validação do fluxo OAuth e da implantação.
     - Preferir cookie host-only, de escopo restrito ao host da API quando viável; evitar Domain abrangendo todos os subdomínios sem necessidade.
@@ -113,6 +115,13 @@ Nota de consistência: SEG-003 substitui a preferência anterior de sessão por 
     - Responder com erros seguros, sem stack traces, SQL, tokens, credenciais ou informação pessoal em excesso.
     - Monitorar padrões anormais sem usar IP ou telefone como única prova de identidade.
     - Exigir HTTPS em produção.
+      SEG-API-004 — Idempotência pública e recuperação segura
+    - Chave idempotente identifica a operação, não autentica cliente nem autoriza consultar histórico/link. Não recuperar segredo por telefone, combinação de campos públicos ou chave isolada.
+    - Proposta técnica: antes do envio, estabelecer contexto opaco do navegador por cookie HttpOnly, Secure em produção, SameSite/escopo restritos e proteção CSRF apropriada. Cookie de contexto público não é sessão administrativa e não concede acesso ao painel.
+    - Registrar somente contexto_publico_hash e contexto_publico_expira_em na operação pública, vinculados à chave, escopo, payload canônico e resultado mínimo. Conferir esses vínculos, o cookie e o prazo antes de recuperar a resposta original.
+    - Repetição com contexto válido pode recuperar somente o resultado daquela criação, incluindo seu link ainda válido, sem consultar dados de outros pedidos. O token não fica em resultado_minimo em claro; recuperá-lo da cópia cifrada somente após todas as verificações.
+    - Contexto ausente, diferente, expirado, cookie bloqueado ou link revogado/expirado não pode ser substituído por telefone/chave; retornar informação genérica e orientar recuperação assistida. Limitar tentativas, proteger cache/Referer e não registrar contexto/chaves/links completos em logs.
+    - Prazo curto do contexto e protocolo de emissão/renovação serão detalhados no API.md; não ultrapassar validade do link nem renovar recuperação indefinidamente. Domínios/proxy precisam permitir o cookie seguro; falha de cookies não autoriza reduzir a proteção.
 16. Link privado individual de solicitação
     SEG-LINK-001 — Emissão, associação e acesso
     - Gerar um token aleatório, criptograficamente seguro e não previsível para cada solicitação (inclusive quando a cliente já existe).
@@ -129,7 +138,7 @@ Nota de consistência: SEG-003 substitui a preferência anterior de sessão por 
     - Um token expirado/revogado não pode consultar nem cancelar.
     - Um agendamento cancelado ou recusado pode continuar sendo consultado pelo link válido, com seu status, mas não ser cancelado uma segunda vez.
     - Solicitações pendentes cujo horário já passou continuam no histórico de acordo com as regras de negócio, mas o link não concede novas ações após o vencimento.
-    - Para cancelamento válido, aplicar a regra de antecedência mínima de 24 horas e validar estado, horário e não duplicação no Flask.
+    - Para cancelamento pela cliente, PENDENTE exige instante anterior ao início; CONFIRMADO exige pelo menos 24h de antecedência. Validar estado, horário, link e não duplicação no Flask; abaixo de 24h no confirmado, orientar contato com Vilma.
     - Antes de executar o cancelamento, exigir uma etapa explícita de confirmação no site.
     - Se o link for compartilhado indevidamente ou houver suspeita de vazamento, a administradora pode revogá-lo imediatamente.
 17. Cadastro de clientes, privacidade e LGPD
@@ -138,6 +147,8 @@ Nota de consistência: SEG-003 substitui a preferência anterior de sessão por 
     - Usar indicador ativo: true/`1` = ativa; false/`0` = inativa. O PostgreSQL pode usar tipo BOOLEAN.
     - Desativar não apaga automaticamente o histórico financeiro e de agendamentos.
     - A lista principal poderá omitir cadastros inativos, mantendo pesquisa administrativa quando autorizada.
+    - Identidade interna independe do contato; um telefone principal vigente por cliente, com vínculos históricos. Troca de titularidade e reativação exigem validação administrativa; não transferir dados, links ou consentimentos por simples conhecimento de telefone.
+    - Fluxo proposto para novas solicitações de inativas: retorno público genérico, revisão por Vilma e reativação validada antes de novo pedido regular. Bloqueio de segurança/privacidade e titularidade duvidosa não são liberados automaticamente; comprovação e exceções permanecem em BANCO_DE_DADOS.md D04.
     - Não exibir informações de clientes em endpoints públicos, exceto os campos mínimos permitidos no link individual.
       SEG-DAD-002 — Privacidade e pedidos de titulares
     - Mesmo sem CPF/e-mail, nome e telefone são dados pessoais sob a LGPD.
@@ -177,14 +188,14 @@ Eventos mínimos:
    - Verificar que eventos interativos de aprovação/recusa sejam de um webhook autenticado e correspondam ao número pessoal autorizado, à solicitação real e a uma ação pendente válida. Comandos de áudio administrativos só serão aceitos do WhatsApp Business autorizado.
    - Normalizar os números para identificação consistente e compará-los com uma lista de remetentes autorizados configurada no backend; números não autorizados não devem receber informações privadas ou executar ações. A validação do número é necessária, mas não suficiente como autenticação forte caso a conta/aparelho seja comprometido.
    - Vincular cada botão a um identificador opaco, aleatório, com escopo de operação, destinatário autorizado, expiração curta e uso único; rejeitar respostas repetidas, expiradas ou associadas a outra solicitação.
-   - A confirmação via WhatsApp exige duas etapas, além do contato prévio com a cliente definido nas regras de negócio.
+   - Toda decisão administrativa manual via WhatsApp, inclusive recusa, exige proposta/resumo e segunda interação autorizadora. Contato prévio com a cliente é exigido somente antes de confirmar; recusas manuais/automáticas dispensam contato.
    - Revalidar no Flask todos os requisitos de aprovação, inclusive conflito de horários e estado da solicitação.
    - Tratar eventos repetidos, atrasados, fora de ordem ou antigos com idempotência e registro do resultado.
    - Não autorizar uma ação administrativa só porque o usuário clicou em um botão reproduzido ou enviou texto parecido.
      SEG-WA-004 — Comandos administrativos por áudio e IA
    - Receber os áudios somente pelo número da Cloud API, a partir do WhatsApp Business previamente autorizado; validar o webhook antes de consultar/baixar a mídia pelo identificador entregue pela Meta.
    - Validar tipo, tamanho, duração e formato da mídia; impor limites de uso e custos; utilizar transporte seguro e arquivos temporários protegidos. Evitar guardar áudio bruto e transcrição por prazo indeterminado; definir retenção mínima necessária e descarte no planejamento de implantação.
-   - Transcrever o áudio e interpretá-lo como proposta de comando estruturado com operação e parâmetros explícitos. A transcrição/IA não é autoridade para decidir preços, clientes, horários, permissões ou regras de negócio.
+   - Utilizar a API do Google Gemini, provedor escolhido sem gratuidade garantida; modelo, limites e custos serão definidos na integração. Eliminar áudio após processamento, salvo necessidade justificada, incluindo limpeza de temporários em falha. Transcrever o áudio e interpretá-lo como proposta de comando estruturado com operação e parâmetros explícitos. A transcrição/IA não é autoridade para decidir preços, clientes, horários, permissões ou regras de negócio.
    - Usar lista explícita de operações permitidas, formato estruturado validado no Flask e rejeição de comandos desconhecidos, ambíguos, incompletos, contraditórios ou fora do escopo. Tratar áudios, transcrições e resultados do modelo como entradas não confiáveis; não obedecer a instruções que tentem modificar regras, ignorar segurança ou executar ferramentas arbitrárias (prompt injection).
    - Consultas administrativas poderão retornar somente os dados necessários ao canal autorizado; minimizar exposição de dados pessoais em notificações e respostas.
    - Antes de gravar qualquer alteração (agenda, cadastro, serviço, financeiro ou configurações), enviar um resumo preciso da proposta e solicitar confirmação explícita e vinculada àquela operação. Se faltar informação, perguntar à administradora; não completar valores, identidade da cliente ou datas por suposição.
@@ -198,6 +209,11 @@ SEG-WA-003 — Notificações e tarefas
 - Executar agendamentos de tarefas no servidor, independentemente de o navegador estar aberto.
 - Guardar identificadores de mensagem e resultado de envio necessários à prevenção de duplicidade, com retenção e privacidade adequadas.
 - Quando a API ainda não estiver ativa, o painel precisa continuar operante, com comunicação manual à cliente.
+SEG-WA-005 — Validade da proposta, transporte e reemissão
+- Áudio e decisão interativa têm cinco minutos contados de proposta_em, marco local de emissão: resumo validado/congelado e disponibilizado para o primeiro envio. expira_em é fixado na mesma transação e ligado à proposta e aos seus parâmetros.
+- Esse marco não comprova entrega nem leitura. Fila, transporte, indisponibilidade, callback tardio e reenvio consomem a janela; não a reiniciam. Antes de enviar e executar, conferir prazo atual; resumo já expirado não é enviado como proposta executável.
+- Ações de confirmação nunca vencem depois da proposta. Alterar parâmetros invalida proposta/ações anteriores. Nova janela exige nova proposta identificável, novo resumo e autorização explícita, com revogação da anterior; não reabrir automaticamente pelo simples retry do worker.
+- Prazo dos botões iniciais e parâmetros de entrega/reconciliação ficam para a integração. Não usar momento de leitura informado pelo provedor para ampliar prazo retroativamente.
 10. Segurança de infraestrutura e implantação
     - Todas as interfaces e APIs de produção devem usar HTTPS com certificados válidos.
     - Chaves e senhas somente em armazenamento de segredos/variáveis de ambiente apropriado ao provedor, nunca em repositório, arquivo público ou bundle Vite.
@@ -205,15 +221,85 @@ SEG-WA-003 — Notificações e tarefas
     - O PostgreSQL deve ser acessível apenas pelos serviços necessários, com credencial de privilégio mínimo e conexões cifradas quando disponíveis.
     - Aplicar atualizações de segurança às dependências e remover pacotes não utilizados.
     - Configurar política de backup, criptografia quando pertinente, teste de restauração e acesso restrito às cópias.
-    - Avaliar cabeçalhos seguros, CSP compatível com Vite/GSAP, limites de upload se vierem a existir, proteção contra XSS e monitoramento de erros.
+    - Aplicar obrigatoriamente SEG-XSS-001–SEG-XSS-008 e seus testes futuros; definir CSP/cabeçalhos compatíveis com React/GSAP/Google OAuth e publicação, além de limites e monitoramento.
     - A política concreta de CORS, DNS, domínio, armazenamento de sessão, backup e hospedagem será detalhada em ARQUITETURA.md e API.md.
+10.1 Proteção contra XSS
+
+SEG-XSS-001 — Content Security Policy (CSP)
+- Obrigatória nos documentos do site e painel: restringir scripts e recursos às origens efetivamente necessárias; bloquear scripts inline não autorizados, handlers inline e execução dinâmica. Evitar unsafe-inline e unsafe-eval; não liberar origens amplas para fazer uma integração funcionar.
+- Usar scripts/bundles locais de React e GSAP. Scripts estáticos inline legítimos precisam de hashes exatos ou futura externalização; HTML dinâmico pode usar nonce imprevisível por resposta. Nunca fixar um nonce no arquivo/configuração nem reutilizá-lo como segredo de longa duração. Hashes devem acompanhar mudanças dos arquivos.
+- Definir default-src restritivo, script-src, script-src-attr, style-src, connect-src, img-src, font-src e media-src conforme inventário. Prever object-src 'none' e base-uri restrito; no painel, frame-ancestors 'none'. Não presumir que uma lista de scripts autorizados substitua codificação de saída.
+- Avaliar estilos/atributos legítimos e alterações CSSOM de GSAP/React na implantação, sem liberar estilos/scripts arbitrários de usuário. A política final deve funcionar com os recursos reais e não copiar permissões do servidor de desenvolvimento Vite para produção.
+- Google OAuth/OIDC segue o fluxo escolhido. Se usar Google Identity Services, autorizar somente os recursos oficiais necessários em script-src/frame-src/connect-src/style-src, conforme documentação vigente; permitir iframe filho de login não significa permitir incorporação do painel por terceiros. Não incluir curingas de Vercel/Google ou origens de Gemini/Meta no navegador sem necessidade: essas APIs são do backend.
+- Testar inicialmente com relatórios CSP em ambiente controlado e depois aplicar política bloqueante; Report-Only sozinho não cumpre a proteção. Evitar que relatórios capturem links privados ou dados pessoais.
+
+SEG-XSS-002 — Output Encoding (codificação de saída)
+- Nome, telefone, descrição de despesa, serviços, justificativas, observações e dados de PostgreSQL/WhatsApp/Gemini são texto não confiável quando exibidos.
+- Codificar conforme o contexto HTML, atributo ou URL; manter atributos entre aspas e validar URLs/protocolos. Não interpolar esses dados em código JavaScript, CSS ou handlers.
+- Usar renderização textual padrão do React e autoescape de templates Flask quando aplicáveis; não marcar texto externo como HTML confiável. Escape HTML não torna uma URL javascript: segura.
+- Guardar dados canônicos, não dados previamente escapados como mecanismo de defesa. Codificação ocorre a cada saída, inclusive em erros, filtros, resultados administrativos e auditoria. Validação de entrada não a substitui.
+
+SEG-XSS-003 — Input Validation (validação de entrada)
+- Flask valida obrigatoriamente nome/telefone, descrição de despesas, nome de serviços, justificativas, observações, parâmetros de API, conteúdo WhatsApp e respostas estruturadas Gemini.
+- Conferir tipo, tamanho, formato, campos permitidos, valores e referências; rejeitar conteúdo/estrutura inesperados. Validação no frontend melhora UX, mas não autoriza gravação nem substitui backend ou saída contextual.
+- Tratar também dados persistidos como não confiáveis ao exibir. Não usar blacklist de palavras/script como única proteção e não criar uma coluna HTML nova para texto simples.
+
+SEG-XSS-004 — Safe DOM Manipulation (DOM e URLs seguros)
+- No JavaScript público, priorizar textContent e createElement; não usar innerHTML/outerHTML com dados não confiáveis. Proibir document.write dinâmico, eval, Function e equivalentes que executem conteúdo recebido.
+- Em React, usar JSX textual e evitar dangerouslySetInnerHTML. Bibliotecas e componentes também devem preservar essa fronteira; um dado vindo do banco não se torna código confiável.
+- Construir URLs com APIs próprias, codificar componentes e permitir somente protocolos/origens necessários; bloquear javascript: e esquemas executáveis. Links externos de contato, inclusive WhatsApp, não autorizam scripts recebidos.
+- O protótipo existente contém usos de innerHTML: futura integração deve revisar os pontos que receberão dados reais. Esta consolidação não altera esses arquivos nem declara o protótipo protegido.
+
+SEG-XSS-005 — HTML Sanitization (quando necessária)
+- V1 usa texto simples para entradas de usuárias; não aceitar HTML quando texto atende ao requisito.
+- Se uma funcionalidade futura aprovada precisar renderizar HTML externo, adotar sanitizador mantido, como DOMPurify, com allowlist restritiva, atualização e testes. Não instalar biblioteca agora nem escrever sanitização própria baseada somente em regex.
+- Não alterar o HTML já sanitizado de modo que reintroduza conteúdo executável; sanitização não dispensa validação, saída adequada ou CSP.
+
+SEG-XSS-006 — Cookies e limites de HttpOnly
+- Preservar sessão opaca revogável, HttpOnly, Secure em HTTPS, SameSite compatível, escopo restrito, duas horas absolutas e uma sessão administrativa ativa.
+- HttpOnly impede leitura direta do cookie por JavaScript, mas XSS ainda pode manipular a página e disparar ações autenticadas. CSRF, CORS e SameSite não neutralizam execução maliciosa na própria origem.
+- Aplicar prevenção XSS sem remover CSRF, revalidação da sessão, rate limiting, autorização, integridade e idempotência; não introduzir JWT.
+
+SEG-XSS-007 — Security Headers e responsabilidades
+
+| Cabeçalho | Diretriz documental |
+|---|---|
+| Content-Security-Policy | Política por aplicação/ambiente; frame-ancestors controla quem incorpora o documento; entregar pelo cabeçalho HTTP, sem depender de meta para essa diretiva. |
+| X-Content-Type-Options | nosniff; servir JSON, JS, CSS e HTML com Content-Type apropriado. |
+| X-Frame-Options | DENY no painel quando compatível, alinhado a frame-ancestors 'none'; não relaxar apenas para liberar um iframe filho legítimo. |
+| Referrer-Policy | Política restritiva; páginas com tokens usam no-referrer e não incluem analytics/terceiros que recebam o segredo. |
+| Strict-Transport-Security | Produção HTTPS; prazo, subdomínios e eventual preload serão definidos após validação dos domínios/TLS. |
+| Permissions-Policy | Negar recursos sem uso aprovado e permitir apenas os necessários; não habilitar captura de microfone apenas porque há áudio recebido pelo WhatsApp. |
+- Vercel configura cabeçalhos das respostas HTML/recursos estáticos de frontend e painel; Flask configura suas respostas/API e páginas eventualmente servidas. Proxy/CDN deve preservar a política final; conferir respostas efetivamente recebidas.
+- CSP em uma resposta JSON da API não protege automaticamente o documento HTML hospedado na Vercel. Nonce dinâmico exige HTML e cabeçalho correspondentes por resposta; hospedagem estática não torna um nonce constante seguro.
+- Não depender de X-XSS-Protection, mecanismo obsoleto, como defesa. Nenhum cabeçalho substitui saída contextual/DOM seguro.
+
+SEG-XSS-008 — Tipos de XSS e cobertura
+- Stored XSS: texto malicioso persistido em cliente, serviço, despesa, justificativa ou auditoria. Prevenir com texto simples, codificação em toda leitura, DOM seguro e CSP; dado salvo não é dado confiável.
+- Reflected XSS: parâmetro, filtro ou erro devolvido ao navegador. Validar e codificar no contexto, retornar JSON seguro e não refletir conteúdo em HTML/código executável.
+- DOM-based XSS: URL/hash, storage ou resposta de API chega a um sink inseguro no cliente. Usar textContent/JSX, URLs validadas, sem eval/HTML dinâmico não confiável, inclusive para WhatsApp/Gemini.
+- Proteger as três classes no site, painel e respostas Flask; não criar novas tabelas para XSS.
+
+Checklist futuro de segurança XSS — não executado nesta etapa:
+- [ ] Testar proteção contra Stored XSS.
+- [ ] Testar proteção contra Reflected XSS.
+- [ ] Testar proteção contra DOM-based XSS.
+- [ ] Verificar funcionamento da CSP.
+- [ ] Verificar cabeçalhos HTTP de segurança.
+- [ ] Verificar a configuração HttpOnly, Secure e SameSite.
+- [ ] Verificar a renderização segura de dados provenientes do PostgreSQL.
+- [ ] Verificar a manipulação segura de URLs.
+- [ ] Verificar conteúdos provenientes do WhatsApp e Google Gemini.
+
+Referências técnicas: [OWASP — prevenção XSS](https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html), [OWASP — CSP](https://cheatsheetseries.owasp.org/cheatsheets/Content_Security_Policy_Cheat_Sheet.html), [MDN — CSP](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy), [Google — CSP para Identity Services](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid#content_security_policy) e [Vercel — cabeçalhos](https://vercel.com/docs/cdn-security/security-headers). Aplicar às integrações efetivamente escolhidas, sem alegar configuração/teste nesta entrega.
+
 11. Critérios de aceitação e testes de segurança
     ID	Cenário	Resultado exigido
     CS-001	Pessoa não autenticada chama API administrativa	401 ou resposta de autorização adequada; nenhuma informação privada retorna.
     CS-002	Conta Google desconhecida tenta entrar	Nenhuma nova administradora é criada; acesso negado.
     CS-003	Senha incorreta é enviada repetidamente	Limitação de abuso e erro genérico.
     CS-004	Sessão alcança exatamente 2 horas após login	Requisições protegidas são negadas; React solicita novo login.
-    CS-005	Administradora entra no celular após login no computador	Sessão anterior deixa de ser aceita imediatamente.
+    CS-005	Novo login concorre com operação crítica da sessão anterior	Guarda ordena os commits: operação protegida termina antes da revogação ou é rejeitada; após commit do novo login, a sessão anterior não autoriza novos efeitos.
     CS-006	Administradora faz logout	Cookie deixa de identificar sessão válida no servidor.
     CS-007	Requisição com cookie válido mas CSRF ausente/incorreto altera estado	Operação rejeitada.
     CS-008	Script JavaScript tenta ler cookie de sessão	Cookie HttpOnly não é acessível por document.cookie.
@@ -222,7 +308,7 @@ SEG-WA-003 — Notificações e tarefas
     CS-011	Senha é redefinida	Sessões antigas são invalidadas.
     CS-012	Link privado de uma solicitação é usado	Mostra somente nome abreviado, serviço, data, horário e status desse pedido.
     CS-013	Link privado expirado/revogado é acessado	Consulta/cancelamento negados sem vazar dados.
-    CS-014	Cliente tenta cancelar pelo link com menos de 24h	Cancelamento automático não ocorre.
+    CS-014	Cliente cancela pelo link	PENDENTE permite antes do início; CONFIRMADO permite com 24h ou mais; abaixo de 24h no confirmado, nega e orienta contato.
     CS-015	Dois cliques simultâneos confirmam horários conflitantes	Uma única confirmação válida; sem sobreposição.
     CS-016	Pagamento é registrado duas vezes por repetição de requisição	Apenas uma entrada financeira correspondente.
     CS-017	Cliente é desativada	ativo=false; registros históricos preservados conforme política aplicável.
@@ -235,17 +321,24 @@ SEG-WA-003 — Notificações e tarefas
     CS-024	WhatsApp pessoal tenta executar comando por áudio ou Business tenta aprovar botão reservado ao pessoal	Operação rejeitada por falta de permissão específica do canal.
     CS-025	Áudio ambíguo cita duas clientes com o mesmo nome ou dados insuficientes	Bot pede esclarecimento; nenhuma gravação é realizada.
     CS-026	IA devolve comando fora do formato permitido ou instrução para ignorar regras	Flask rejeita; modelo não acessa banco ou operações não autorizadas.
-    CS-027	Áudio solicita cadastrar agendamento ou pagamento e a administradora não confirma	Nenhuma alteração é persistida; proposta expira conforme configuração definida.
+    CS-027	Áudio ou decisão interativa não recebe confirmação válida	Nenhuma alteração é persistida; proposta expira em cinco minutos do marco de emissão, sem renovação por atraso/reenvio.
     CS-028	Mesmo áudio, webhook ou botão é entregue duas vezes	A operação é executada no máximo uma vez; eventos duplicados são descartados com segurança.
     CS-029	Áudio tenta mudar senha ou excluir irreversivelmente registros	Bot não executa; exige autenticação e autorização no painel.
     CS-030	Comando de áudio usa data, preço ou horário inexistente/indisponível	Flask verifica dados oficiais e recusa ou solicita correção antes da confirmação.
+    CS-031	Repetição pública informa chave/telefone, sem contexto original válido	Nenhum link privado ou dado de outra cliente é recuperado; resposta genérica.
+    CS-032	Operação crítica espera lock enquanto novo login revoga sessão	Revalidar após guarda: operação termina antes da revogação ou é negada; não gravar com sessão já revogada.
+    CS-033	Proposta tem entrega/leitura tardia ou parâmetros alterados	Prazo de cinco minutos não é renovado; confirmação antiga rejeitada.
 12. Pendências técnicas para os próximos documentos (sem decisões inventadas)
 13. ARQUITETURA.md: provedor de hospedagem, domínio exato, armazenamento central de sessão, SSL/TLS, agendador de tarefas, backup, observabilidade e custos.
 14. BANCO_DE_DADOS.md: tabelas e índices de sessão, identidade Google, recuperação de senha, token de consulta, auditoria e integridade financeira/agenda.
 15. API.md: rotas, códigos de erro, validação CSRF, CORS, formato de sessão, idempotência e contratos de webhooks; contratos dos comandos por áudio e confirmação de ações.
 16. Privacidade/implantação: política de privacidade pública, base legal e procedimento de solicitações de titulares, retenção dos dados e logs.
-17. Meta: aquisição e homologação do número dedicado, templates, consentimento e confirmação de viabilidade para os botões administrativos. Definir também provedor/modelo de transcrição, limites de áudio, custo e política de retenção.
+17. Meta: aquisição e homologação do número dedicado, templates, consentimento e confirmação de viabilidade para os botões administrativos. Detalhar modelo do Google Gemini já escolhido como provedor, limites de áudio, custos e retenção; não reabrir a escolha do provedor.
     Estas definições deverão respeitar as decisões deste documento, sem aumentar o escopo por iniciativa própria.
+17.1 Validade, retenção e descarte
+- Validade: sessão 2h, recuperação 15min/uso único, link até 30 dias após término e propostas administrativas 5min. Expiração/revogação impedem uso, sem apagar automaticamente os fatos.
+- Logs técnicos 90 dias e auditoria geral 12 meses são propostas iniciais, não obrigações legais. Áudio deve ser eliminado após processamento salvo necessidade justificada; dados financeiros/clientes seguem obrigações/finalidade e futura política.
+- Retenção, desativação, anonimização e exclusão são conceitos distintos; RESTRICT exige avaliar dependências antes de purgar. Não usar cascata para destruir história. Definir descarte de backups, evidências e metadados e não apagar auditoria financeira necessária pelo prazo genérico.
 18. Instruções obrigatórias para o Claude
     - Não codificar somente com base neste documento. Primeiro concluir a revisão de todos os arquivos de docs/.
     - Não alterar decisões aprovadas (uma administradora, dois logins, sessão absoluta de 2 horas, um dispositivo, recuperação de 15 minutos, link privado de 30 dias, WhatsApp por último).

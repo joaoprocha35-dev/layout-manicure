@@ -1,7 +1,7 @@
 REQUISITOS — Sistema Manicure Vilma
 Documento: docs/REQUISITOS.md
-Versão de referência: 1.0 — consolidação do levantamento de 15/11/2026
-Situação: requisitos levantados e consolidados; sujeitos à validação cruzada com REGRAS_NEGOCIO.md, SEGURANCA.md, ARQUITETURA.md, BANCO_DE_DADOS.md e API.md antes de programar.
+Versão de referência: 1.1 — consolidação documental de 11/12/2026, preservando o levantamento de 15/11/2026
+Situação: decisões D01–D10 e requisitos XSS consolidados para revisão final; arquitetura v1 aprovada como base, sem autorização de implementação. Próximas atividades: estudo individual das entidades e posterior elaboração do API.md.
 Finalidade: orientar o desenvolvimento, os testes e os critérios de aceite. Este documento não autoriza iniciar a implementação.
 1. Visão geral
    Desenvolver uma plataforma de gestão para a profissional Manicure Vilma, composta por um site público, um painel administrativo de acesso exclusivo da proprietária, uma API de backend e banco de dados relacional. O público poderá consultar serviços e solicitar horários. A profissional decidirá se aceita cada solicitação, administrará a agenda, clientes e finanças e receberá alertas no WhatsApp.
@@ -11,7 +11,7 @@ Parte	Papel	Tecnologia aprovada
 frontend/	Site público; seleção de serviço, data e horário; solicitação e acompanhamento	HTML, SCSS, JavaScript e GSAP
 paineladm/	Área administrativa privada	React, Vite, JavaScript, SCSS Modules
 backend/	API, autenticação, validação de horários e regras de negócio	Python + Flask
-Banco de dados	Fonte única de dados de clientes, agenda, financeiro e histórico	PostgreSQL, preferência atual, a confirmar em BANCO_DE_DADOS.md
+Banco de dados	Fonte única de dados de clientes, agenda, financeiro e histórico	PostgreSQL; modelo documentado em BANCO_DE_DADOS.md
 docs/	Documentação normativa do projeto	Markdown
 
 Decisão de processo: finalizar e alinhar os documentos antes de iniciar a implementação. A integração oficial do WhatsApp será desenvolvida por último, após a construção e os testes dos módulos centrais. O produto desejado, porém, inclui o WhatsApp; a etapa final não está cancelada.
@@ -30,10 +30,10 @@ Decisão de processo: finalizar e alinhar os documentos antes de iniciar a imple
    RF-004	P0	Impedir o envio de solicitações para horários passados ou com antecedência inferior a 24 horas.
    RF-005	P0	Considerar horário de funcionamento, pausas, dias bloqueados e agendamentos confirmados ao oferecer horários.
    RF-006	P0	Registrar novas solicitações como pendentes, sem bloquear a agenda oficial.
-   RF-007	P0	Permitir mais de uma solicitação pendente para o mesmo horário, informando que já há outras solicitações, sem garantir a reserva.
+RF-007	P0	Permitir solicitações pendentes concorrentes de clientes diferentes, sem reserva; impedir pedidos ativos idênticos da mesma cliente por cliente + serviço + instante inicial, nos estados PENDENTE/CONFIRMADO.
    RF-008	P0	Apresentar confirmação de recebimento da solicitação, deixando claro que não é confirmação do atendimento.
    RF-009	P0	Fornecer um link privado e não previsível para a cliente consultar o status e os dados básicos do pedido.
-   RF-010	P0	Permitir que a cliente solicite/cumpra o cancelamento pelo link privado conforme a antecedência definida; perto do horário, orientar contato com a profissional.
+RF-010	P0	Permitir cancelar PENDENTE antes do início previsto e CONFIRMADO com pelo menos 24 horas de antecedência, por link privado válido; abaixo desse prazo para confirmado, orientar contato com Vilma.
    RF-011	P0	O WhatsApp de contato do salão poderá encaminhar a cliente ao link do formulário/agendamento; conversas comuns no WhatsApp não criarão agendamentos automaticamente.
 3.2 Autenticação e acesso administrativo
 ID	Prioridade	Requisito
@@ -48,24 +48,24 @@ RF-017	P0	Permitir encerrar sessão; bloquear acesso às operações e aos dados
 ID	Prioridade	Requisito
 RF-018	P0	Mostrar no painel uma fila de novas solicitações e sua situação atual.
 RF-019	P0	Permitir confirmar ou recusar solicitações, com histórico da decisão; ao confirmar uma solicitação, recusar automaticamente todas as outras solicitações pendentes com horários sobrepostos, registrando as recusas no histórico.
-RF-020	P0	Exigir que a administradora tenha feito contato prévio com a cliente antes de confirmar; apresentar confirmação final explícita da ação.
+RF-020	P0	Exigir contato prévio antes de confirmar e revisão explícita da ação. Recusas manuais e automáticas não exigem contato; decisões manuais no WhatsApp exigem resumo e segunda confirmação.
 RF-021	P0	Ao confirmar, validar novamente no backend a disponibilidade; impedir sobreposição de atendimentos considerando início e duração.
 RF-022	P0	Permitir apenas um atendimento por vez, pois há uma única profissional.
 RF-023	P0	Disponibilizar visualização de agenda por dia e navegação entre datas, com horários e atendimentos.
-RF-024	P0	Permitir cadastrar manualmente atendimentos combinados por telefone, WhatsApp ou presencialmente, com as mesmas validações.
-RF-025	P0	Permitir definir horários semanais de trabalho, pausas e dias/intervalos bloqueados.
+RF-024	P0	Permitir cadastro administrativo direto, inclusive com menos de 24h, validando disponibilidade e recusando pendências sobrepostas na mesma transação, com auditoria e notificações.
+RF-025	P0	Configurar jornada semanal, pausas e bloqueios; oferecer inícios a cada 15 minutos respeitando a duração real, sem arredondar o término. Mudanças sinalizam conflitos, sem cancelar confirmados automaticamente.
 RF-026	P0	Registrar e apresentar estados distintos: pendente, confirmado, concluído, cancelado, recusado e não compareceu.
-RF-027	P0	Marcar automaticamente o atendimento como concluído após seu horário previsto de término, desde que permaneça confirmado; permitir à administradora corrigir o status para não compareceu, com registro no histórico. A conclusão automática não comprova presença nem registra pagamento.
-RF-028	P0	Reagendar mediante cancelamento do agendamento antigo e criação de novo, preservando o histórico.
-RF-029	P0	Registrar data, horário, serviço e preço do momento da solicitação/agendamento, para que alterações futuras da tabela não modifiquem o valor histórico.
+RF-027	P0	Concluir automaticamente após o término previsto se ainda confirmado, sem comprovar presença/pagamento; permitir marcar falta e corrigir falta incorreta por Vilma, com justificativa e histórico. Transição recomendada e limites: REGRAS_NEGOCIO.md RN-014/RN-015 e BANCO_DE_DADOS.md D10.
+RF-028	P0	Reagendar criando sucessor vinculado ao original, com cancelamento e criação atômicos; falha mantém original intacto. Transferir crédito somente com confirmação de Vilma, mesma cliente e auditoria, preservando origem, valor e data do dinheiro, sem nova receita; exceções financeiras permanecem pendentes.
+RF-029	P0	Preservar nome, preço e duração históricos do serviço e intervalo do atendimento; descontos/acréscimos autorizados ficam separados do preço original, com justificativa e autoria.
 RF-030	P0	Após aprovação, refletir o atendimento na agenda e no histórico mensal, independentemente do canal de aprovação.
 
 3.4 Clientes e serviços
 ID	Prioridade	Requisito
-RF-031	P0	Cadastrar automaticamente uma cliente quando houver sua primeira solicitação; identificar possíveis cadastros existentes pelo telefone normalizado.
-RF-032	P0	Manter para a cliente: nome, telefone e histórico de atendimentos.
+RF-031	P0	Criar ou localizar cliente por vínculo de telefone principal vigente normalizado, mantendo identidade interna independente do contato e histórico de titularidade; concorrência não pode duplicar cadastros.
+RF-032	P0	Manter nome, histórico e situação ativa/inativa; mudanças de titularidade e reativação exigem validação administrativa. Número conhecido não autentica nem transfere histórico, pagamentos, consentimentos ou links.
 RF-033	P0	Permitir à administradora consultar a lista de clientes e seu histórico.
-RF-034	P0	Permitir cadastrar, editar e desativar serviços com nome, preço e duração.
+RF-034	P0	Cadastrar, editar e desativar serviços com nome, preço e duração obrigatórios; permitir combinados como Pé e Mão. Pendência de serviço desativado exige revisão de Vilma sem alterar snapshots.
 RF-035	P0	Permitir somente um serviço por agendamento.
 RF-036	P0	Utilizar o preço e a duração configurados no momento da solicitação; não alterar atendimentos históricos ao editar um serviço.
 
@@ -73,11 +73,11 @@ RF-036	P0	Utilizar o preço e a duração configurados no momento da solicitaç�
 ID	Prioridade	Requisito
 RF-037	P0	Não cobrar pagamentos no site e não integrar gateway de pagamento. O recebimento é realizado diretamente pela profissional.
 RF-038	P0	Mostrar, para cada atendimento, situação financeira Pago ou Pendente, independente do status do atendimento.
-RF-039	P0	Permitir que a administradora registre manualmente o pagamento antes ou após o atendimento, incluindo valor, data efetiva e forma de recebimento: Pix, dinheiro, crédito ou débito.
+RF-039	P0	Registrar manualmente recebimento integral, data efetiva e forma (Pix, dinheiro, crédito ou débito). Permitir descontos/acréscimos autorizados por Vilma, distinguindo preço histórico, valor ajustado e recebido, com justificativa e histórico; sem pagamentos parciais.
 RF-040	P0	Ao registrar um pagamento como recebido, gerar uma única entrada financeira correspondente; evitar duplicidade mesmo com cliques/requisições repetidas.
 RF-041	P0	Permitir corrigir um lançamento feito por engano, preservando histórico de alteração e ajustando os totais sem apagamento indevido.
-RF-042	P0	Permitir registrar reembolso/devolução mediante decisão manual da administradora, vinculando-o ao recebimento/atendimento original.
-RF-043	P0	Permitir cadastrar despesas com descrição, valor, categoria e data.
+RF-042	P0	Registrar devoluções totais/parciais manuais ligadas ao recebimento original, limitadas ao efetivamente recebido. Exibir devolução separada do estado de recebimento, sem nova dívida automática. Não implementar multa por falta/cancelamento.
+RF-043	P0	Cadastrar despesas com descrição, valor, data e categoria personalizável; desativar categoria preserva despesas históricas.
 RF-044	P0	Apresentar receitas, despesas, saldo/lucro operacional exibido conforme definições do documento de regras, e histórico mensal.
 RF-045	P0	Apresentar relatórios de atendimentos, serviços mais vendidos e clientes frequentes.
 RF-046	P0	Não implementar pagamentos parciais: o registro do atendimento terá somente Pago/Pendente; não haverá controle de parcelas ou saldos devedores parciais.
@@ -96,24 +96,25 @@ RF-052	P1-WA	Integrar a WhatsApp Cloud API oficial para notificações e comando
 RF-053	P1-WA	Utilizar um número remetente dedicado à API (ainda não adquirido) para comunicações automáticas.
 RF-054	P1-WA	Receber os comandos de áudio enviados pela profissional a partir do WhatsApp Business atual; enviar alertas de solicitações, cancelamentos e outras notificações ao WhatsApp pessoal dela, que também poderá responder aos alertas e manter contato prévio com clientes.
 RF-055	P1-WA	Incluir nos alertas destinados ao WhatsApp pessoal da administradora nome, telefone, serviço, data e horário, com opções Confirmar e Recusar quando tecnicamente habilitadas pelo canal.
-RF-056	P1-WA	Ao pressionar Confirmar no alerta recebido pelo WhatsApp pessoal, solicitar uma segunda confirmação. O Flask deve autenticar a origem autorizada da ação, revalidar o horário e só então confirmar no banco.
+RF-056	P1-WA	Decisões administrativas manuais de confirmar ou recusar no WhatsApp exigem duas etapas: proposta/resumo e autorização explícita. Contato prévio obrigatório só para confirmar; Flask valida origem, estado e disponibilidade antes de gravar.
 RF-057	P1-WA	Após confirmação da administradora, enviar à cliente uma mensagem automática com serviço, data e horário confirmados.
 RF-058	P1-WA	Enviar à cliente, pelo WhatsApp, aviso automático quando o pedido for recusado ou o atendimento cancelado, conforme situação e consentimento.
 RF-059	P1-WA	Agendar um lembrete 24 horas antes do atendimento confirmado; caso a confirmação ocorra com menos de 24 horas restantes, enviar o lembrete após a confirmação, sem duplicá-lo.
 RF-060	P1-WA	Incluir no lembrete a identificação do serviço, data e horário e a possibilidade de solicitar cancelamento.
-RF-061	P1-WA	Aceitar cancelamento automático pela cliente apenas com antecedência mínima de 24 horas; com menos de 24 horas, orientar contato com a profissional, sem cancelar automaticamente.
+RF-061	P1-WA	Cancelar automaticamente PENDENTE antes do início e CONFIRMADO com pelo menos 24h; abaixo de 24h no confirmado, orientar contato. Aplicar a mesma regra do link privado.
 RF-062	P1-WA	Notificar a administradora quando uma cliente cancelar e manter o painel sincronizado com a mesma fonte de dados.
 RF-063	P1-WA	Registrar tentativas de envio, resultado/erro e impedir mensagens de confirmação/lembrete duplicadas por reprocessamento de eventos.
 RF-064	P1-WA	Solicitar consentimento adequado no formulário para comunicações por WhatsApp e observar regras, janelas e modelos de mensagens aprovados pela Meta.
 RF-065	P1-WA	Aceitar mensagens de áudio administrativas enviadas somente pelo WhatsApp Business previamente autorizado da profissional ao número dedicado à Cloud API; usar o WhatsApp pessoal como canal receptor dos alertas e decisões interativas.
 RF-066	P1-WA	Obter o áudio pela API, transcrevê-lo e interpretar sua intenção e os campos necessários para operações dos módulos administrativos: agenda, solicitações, clientes, serviços, financeiro, relatórios e configurações.
 RF-067	P1-WA	Antes de qualquer alteração solicitada por áudio, o backend deve validar identidade e autorização, dados obrigatórios, existência do registro, disponibilidade, valores e regras de negócio; dados ausentes ou ambíguos devem gerar pedido de esclarecimento, nunca uma escolha inventada.
-RF-068	P1-WA	Apresentar resumo da operação interpretada e exigir confirmação explícita da administradora antes de gravá-la; operações envolvendo credenciais, vinculação Google ou exclusão irreversível devem ser finalizadas em sessão autenticada do painel.
+RF-068	P1-WA	Antes de alterações, exigir resumo e confirmação vinculada à proposta específica de áudio ou decisão interativa, com validade inicial de cinco minutos; mudar parâmetros invalida confirmações anteriores. Credenciais, vínculo Google e exclusão irreversível exigem painel autenticado.
 RF-069	P1-WA	Executar comandos de áudio pelas mesmas funções/regras do Flask utilizadas pelo painel, sem acesso direto da IA ao PostgreSQL, sem SQL gerado livremente e sem contornar validações ou auditoria.
 RF-070	P1-WA	Permitir consultas por áudio a agenda, solicitações e relatórios, respondendo apenas aos números autorizados e limitando informações pessoais conforme a finalidade; registrar erros e resultados sem expor segredos.
 RF-071	P1-WA	Processar áudios e webhooks de maneira confiável, com deduplicação, confirmação de operações pendentes, tratamento de falha de transcrição e retenção mínima de áudio/transcrição conforme política a documentar.
 
 Notas de processo do WhatsApp: o backend é único; haverá dois fluxos de comunicação (administradora e clientes), com processamento adicional dos áudios administrativos no mesmo backend, não dois backends ou dois bancos. O WhatsApp Business atual enviará áudios ao terceiro número dedicado à API, e o WhatsApp pessoal receberá notificações do bot. As ações devem funcionar também pelo painel, enquanto a integração da Meta ainda estiver pendente. O sistema não pode autorizar ações apenas com base em um número de telefone exibido no texto da mensagem.
+Provedor escolhido para a fase futura de áudio: API do Google Gemini; modelo específico, limites, custos e infraestrutura ainda serão definidos, sem gratuidade garantida.
 4. Requisitos não funcionais (RNF)
 ID	Categoria	Requisito
 RNF-001	Segurança	Todas as operações administrativas precisam de autenticação e autorização no Flask, não apenas de ProtectedRoute no React.
@@ -136,24 +137,27 @@ RNF-017	Organização	Preservar frontend/, paineladm/, backend/ e docs/; evitar 
 RNF-018	Custos	Priorizar hospedagem e serviços de baixo custo, registrando separadamente eventuais cobranças de mensagens WhatsApp, domínio, e-mails e infraestrutura.
 RNF-019	Segurança/IA	Transcrição e interpretação de áudio são entradas não confiáveis: restringir comandos aos números autorizados, validar eventos da Meta, impedir execução direta de código/SQL pela IA e requerer confirmação humana antes de alterações.
 RNF-020	Privacidade/Operação	Definir retenção e descarte de áudios/transcrições e registrar custos, falhas e limites da API de IA; manter o sistema principal operante quando WhatsApp ou IA estiverem indisponíveis.
-5. Regras de negócio resumidas — a detalhar em REGRAS_NEGOCIO.md
-   Estas regras são decisões já aprovadas. O próximo documento detalhará transições de estado, exceções e cenários concorrentes sem mudar o escopo aprovado.
-   - RN-001: nova solicitação não equivale a reserva; apenas atendimento confirmado ocupa o horário.
-   - RN-002: o período ocupado é determinado pelo início e duração do serviço; duas confirmações não podem se sobrepor para a única profissional.
-   - RN-003: solicitações do público devem ter antecedência de pelo menos 24 horas.
-   - RN-004: a profissional deve conversar com a cliente antes de confirmar; no WhatsApp, a confirmação ocorre em duas etapas.
-   - RN-005: cliente pode cancelar automaticamente com 24 horas ou mais de antecedência; com menos tempo, deve contatar a profissional.
-   - RN-006: um agendamento possui um serviço. Alterar o preço do catálogo não altera o valor histórico já registrado.
-   - RN-007: reagendar significa cancelar o registro anterior e criar novo, mantendo rastreabilidade.
-   - RN-008: status de atendimento e status de pagamento são independentes.
-   - RN-009: receita é registrada ao efetivar recebimento manual, não ao aprovar o agendamento; o mesmo recebimento não pode gerar duas entradas.
-   - RN-010: pagamentos parciais e cobrança online estão fora do escopo.
-   - RN-011: desistência antecipada e falta sem aviso são eventos diferentes; falta é marcada pela profissional.
-   - RN-012: não enviar lembrete de atendimento cancelado, recusado, concluído ou já ocorrido; somente uma execução válida por lembrete programado.
-   - RN-013: o botão de cancelar do WhatsApp e o link privado devem aplicar a mesma política de cancelamento.
-   - RN-014: canais de aprovação (painel/WhatsApp) devem executar a mesma operação de negócio no Flask, com checagem de permissão e disponibilidade no momento da gravação.
-   - RN-015: comandos de áudio administrativos são propostas de operação; somente o Flask pode validar e executar após a confirmação explícita da administradora.
-   - RN-016: o WhatsApp Business envia comandos de áudio; o WhatsApp pessoal recebe alertas/decisões; o terceiro número dedicado é o canal oficial de automação.
+RNF-021	Segurança/XSS	Aplicar SEGURANCA.md SEG-XSS-001–SEG-XSS-008 no site, painel e Flask: CSP, saída contextual, validação, DOM seguro, sanitização quando necessária e cabeçalhos; testes futuros obrigatórios.
+RNF-022	Segurança/Idempotência	Repetição pública não autoriza acesso privado: recuperação da resposta exige contexto do navegador validado, operação/payload compatíveis e prazo; não retornar link só por telefone ou chave idempotente.
+RNF-023	Segurança/Sessão	Operações críticas revalidam sessão sob guarda transacional compartilhada com login/revogação; os limites da garantia estão em SEGURANCA.md SEG-SES-002.
+5. Regras de negócio resumidas — referências consolidadas
+   Estas regras remetem ao documento de origem indicado em cada item. REGRAS_NEGOCIO.md já detalha os comportamentos consolidados; identificadores RN desse arquivo não devem ser confundidos com rótulos antigos deste resumo.
+   - Resumo 01 (REGRAS_NEGOCIO.md RN-008): nova solicitação não equivale a reserva; apenas atendimento confirmado ocupa o horário.
+   - Resumo 02 (REGRAS_NEGOCIO.md RN-005): o período ocupado é determinado pelo início e duração do serviço; duas confirmações não podem se sobrepor para a única profissional.
+   - Resumo 03 (REGRAS_NEGOCIO.md RN-007): solicitações do público devem ter antecedência de pelo menos 24 horas.
+   - Resumo 04 (REGRAS_NEGOCIO.md RN-009): a profissional deve conversar com a cliente antes de confirmar; no WhatsApp, a confirmação ocorre em duas etapas.
+   - Resumo 05 (REGRAS_NEGOCIO.md RN-016): PENDENTE pode ser cancelado antes do início; CONFIRMADO, com 24 horas ou mais; abaixo de 24h no confirmado, contatar Vilma.
+   - Resumo 06 (REGRAS_NEGOCIO.md RN-003): um agendamento possui um serviço. Alterar o preço do catálogo não altera o valor histórico já registrado.
+   - Resumo 07 (REGRAS_NEGOCIO.md RN-018): reagendar significa cancelar o registro anterior e criar novo, mantendo rastreabilidade.
+   - Resumo 08 (REGRAS_NEGOCIO.md RN-020): status de atendimento e status de pagamento são independentes.
+   - Resumo 09 (REGRAS_NEGOCIO.md RN-021): receita é registrada ao efetivar recebimento manual, não ao aprovar o agendamento; o mesmo recebimento não pode gerar duas entradas.
+   - Resumo 10 (REGRAS_NEGOCIO.md RN-020): pagamentos parciais e cobrança online estão fora do escopo.
+   - Resumo 11 (REGRAS_NEGOCIO.md RN-014/RN-015): desistência antecipada e falta sem aviso são eventos diferentes; falta é marcada pela profissional.
+   - Resumo 12 (REGRAS_NEGOCIO.md RN-027): não enviar lembrete de atendimento cancelado, recusado, concluído ou já ocorrido; somente uma execução válida por lembrete programado.
+   - Resumo 13 (REGRAS_NEGOCIO.md RN-016/RN-019): o botão de cancelar do WhatsApp e o link privado devem aplicar a mesma política de cancelamento.
+   - Resumo 14 (REGRAS_NEGOCIO.md RN-009/RN-026): canais de aprovação (painel/WhatsApp) devem executar a mesma operação de negócio no Flask, com checagem de permissão e disponibilidade no momento da gravação.
+   - Resumo 15 (REGRAS_NEGOCIO.md RN-030): comandos de áudio administrativos são propostas de operação; somente o Flask pode validar e executar após a confirmação explícita da administradora.
+   - Resumo 16 (REGRAS_NEGOCIO.md RN-026/RN-031): o WhatsApp Business envia comandos de áudio; o WhatsApp pessoal recebe alertas/decisões; o terceiro número dedicado é o canal oficial de automação.
 6. Fluxos de alto nível
    6.1 Solicitação → confirmação → atendimento
 7. Cliente escolhe serviço e visualiza os horários disponíveis; seleciona horário com 24h ou mais de antecedência.
@@ -164,7 +168,7 @@ RNF-020	Privacidade/Operação	Definir retenção e descarte de áudios/transcri
 12. Backend verifica novamente possíveis conflitos e confirma somente se o intervalo estiver livre.
 13. Cliente recebe confirmação automática pelo WhatsApp na fase de integração; antes disso, a profissional fará comunicação manual.
 14. Um lembrete é disparado 24h antes (ou imediatamente após confirmação tardia, respeitando as regras).
-15. Profissional registra atendimento concluído ou não comparecimento e o pagamento recebido, quando ocorrer.
+15. Backend conclui automaticamente após o término; Vilma registra/corrige falta com justificativa e lança pagamento efetivamente recebido de forma independente.
     6.2 Financeiro
 16. Atendimento nasce financeiramente Pendente, mesmo que confirmado na agenda.
 17. Sua mãe recebe o pagamento diretamente (Pix, dinheiro, crédito ou débito) e registra manualmente o recebimento, antes ou depois do atendimento.
@@ -174,8 +178,8 @@ RNF-020	Privacidade/Operação	Definir retenção e descarte de áudios/transcri
     6.3 Cancelamento
 21. Cliente acessa o link privado ou o botão de cancelamento no WhatsApp.
 22. Backend verifica identidade da solicitação/ação, estado atual e antecedência.
-23. Com 24h ou mais: registra cancelamento, libera o horário e informa a profissional.
-24. Com menos de 24h: não cancela automaticamente; orienta contato direto com a profissional.
+23. PENDENTE: permite cancelamento antes do início, sem reserva a liberar. CONFIRMADO: permite com 24h ou mais, libera horário e informa Vilma.
+24. CONFIRMADO com menos de 24h: não cancela automaticamente; orienta contato. No início ou depois, PENDENTE não pode ser cancelado automaticamente pela cliente.
 25. Se já existir pagamento recebido, não apagar a receita; devolução é ação manual e auditável.
 26. Critérios de aceitação e cenários mínimos de teste
     ID	Cenário	Resultado esperado
@@ -188,7 +192,7 @@ RNF-020	Privacidade/Operação	Definir retenção e descarte de áudios/transcri
     CA-007	Admin corrige pagamento incorreto	Totais ajustados; mudança auditável.
     CA-008	Cliente paga antecipadamente e cancela	Receita original preservada; eventual reembolso precisa de registro separado.
     CA-009	Cliente cancela 25h antes	Cancelamento automático permitido, horário liberado.
-    CA-010	Cliente tenta cancelar 23h antes	Cancelamento automático negado; orientar contato.
+    CA-010	Cliente tenta cancelar confirmado 23h antes	Cancelamento automático negado; orientar contato.
     CA-011	Visitante tenta abrir rota privada do painel ou chamar API administrativa	Acesso negado sem sessão autorizada.
     CA-012	Conta Google não autorizada tenta autenticar	Não ganha acesso nem cria admin automaticamente.
     CA-013	Link de recuperação expirado ou já utilizado	Não permite trocar a senha.
@@ -206,12 +210,16 @@ RNF-020	Privacidade/Operação	Definir retenção e descarte de áudios/transcri
     CA-025	Evento de áudio duplicado ou falha na IA	Não duplica alterações; erro tratado e operação normal do painel preservada.
 27. Planejamento de implementação e dependências
     A ordem abaixo é a sequência de implementação, não uma alteração do escopo do produto final.
-    Fase	Conteúdo	Condição de conclusão
-28. Documentação	Alinhar REQUISITOS.md, REGRAS_NEGOCIO.md, SEGURANCA.md, ARQUITETURA.md, BANCO_DE_DADOS.md, API.md e checklist	Documentos coerentes, decisões pendentes registradas
-29. Base segura	Banco, autenticação local/Google, recuperação de senha, sessão e APIs protegidas	Login autorizado e recuperação testados
-30. Operação principal	Serviços, clientes, solicitações, disponibilidade, agenda, validação concorrente, dashboard e notificações internas	Fluxo completo operável sem WhatsApp API
-31. Financeiro	Recebimentos, despesas, reembolsos, histórico, relatórios	Entradas íntegras e relatórios testados
-32. Integração WhatsApp — última	Número dedicado, Meta/Cloud API, modelos aprovados, webhooks, alertas, botões, confirmação, lembretes e comandos administrativos por áudio com transcrição, interpretação e validação	Comunicações e comandos de áudio autorizados, observáveis e testados
+Etapa	Entrega	Critério de conclusão
+0 — Documentação	Consolidar decisões, estudar entidades e depois elaborar API.md	Revisão final e aprovação explícita antes da implementação
+1 — Banco e infraestrutura local	PostgreSQL, modelos e migrações	Persistência e integridade testadas em ambiente separado
+2 — Autenticação	Login local/Google, recuperação, cookies, CSRF e autorização	Sessões, revogação concorrente e acesso testados
+3 — Serviços e clientes	Catálogo, contatos históricos e cadastros	CRUD e reativação/titularidade conforme regras aprovadas
+4 — Solicitações e agenda	Disponibilidade, links, concorrência e estados	Fluxos, recusas, reagendamento e correções testados
+5 — Financeiro e relatórios	Recebimentos, ajustes, despesas, reembolsos e crédito	Exceções definidas; integridade e cálculos testados
+6 — Testes e deploy principal	Segurança, publicação, backups e monitoramento	Núcleo operável e recuperável sem WhatsApp/IA
+7 — WhatsApp operacional	Número dedicado, webhooks, decisões e mensagens	Autorização, deduplicação, tarefas e falhas testadas
+8 — IA por áudio	Gemini, propostas, confirmações e auditoria	Comandos autorizados/testados sem acesso direto ao banco
 Dependências externas a validar: aquisição e habilitação de terceiro número; requisitos da conta Meta Business, limites e aprovação de templates; custos de mensagens; provedor de e-mail com autenticação de domínio para redefinição de senha; serviço de hospedagem capaz de executar a API e tarefas agendadas; backup; domínio e DNS. Nenhum preço, provedor ou prazo de aprovação da Meta está garantido neste documento.
 
 Decisão operacional: até a fase 4, a profissional deve poder receber, aprovar, recusar e consultar solicitações pelo painel e conversar manualmente com as clientes. A ausência temporária da integração WhatsApp não pode bloquear o núcleo do sistema.
@@ -221,9 +229,9 @@ Não implementar na primeira versão: pagamentos online/gateways; pagamentos par
 Podem ser avaliados futuramente: autenticação em duas etapas; chatbot de IA voltado ao atendimento livre de clientes, se houver benefício real; recursos avançados de relatórios e gráficos, escolhendo biblioteca somente quando necessário; expansão para múltiplos profissionais.
 10. Pontos que os próximos documentos devem detalhar — sem inventar decisões
 Estes pontos não impedem registrar o escopo, mas deverão ser resolvidos antes de codificar as respectivas regras:
-1. REGRAS_NEGOCIO.md: transições permitidas entre estados (incluindo recusa, cancelamento, conclusão, falta), efeitos de cancelamento após pagamento, cálculo dos indicadores de serviços mais vendidos/clientes frequentes, arredondamento de horários e tratamento de mudança de jornada.
-2. BANCO_DE_DADOS.md: modelo relacional, integridade contra sobreposição, relacionamento cliente/solicitação/agendamento, preços históricos, registros financeiros e trilha de auditoria.
-3. SEGURANCA.md: política de sessão, CSRF, OAuth/OIDC, vinculação dos dois logins à mesma conta, recuperação de senha, proteção de links privados e verificação de webhook.
+1. REGRAS_NEGOCIO.md: regras D01–D10 consolidadas; faltam somente exceções financeiras, titularidade duvidosa e efeitos excepcionais da correção de falta indicados em BANCO_DE_DADOS.md §18.2.
+2. BANCO_DE_DADOS.md: versão 1.1 consolidada; estudar individualmente entidades, atributos, PKs/FKs e relacionamentos antes de elaborar API.md ou implementar.
+3. SEGURANCA.md: controles documentados, inclusive XSS, sessões, CSRF, OIDC e recuperação; implementação e testes permanecem futuros.
 4. API.md: contratos, erros, idempotência, endpoints de agendamento, operações financeiras, recebimento de eventos e fluxo autorizado dos comandos por áudio.
 5. ARQUITETURA.md: hospedagem econômica, configuração dos domínios, processamento confiável de lembretes e áudios, observabilidade e responsabilidades dos três aplicativos.
 6. Experiência/consentimento: texto de consentimento para WhatsApp e período de retenção de dados serão formalizados sem presumir opções não aprovadas; a validade dos links privados já foi definida em SEGURANCA.md (30 dias após o atendimento, com possibilidade de revogação).

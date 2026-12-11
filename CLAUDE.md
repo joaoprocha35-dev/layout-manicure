@@ -1,5 +1,6 @@
 CLAUDE.md — Sistema Manicure Vilma
 Local: raiz do repositório layout-manicure/
+Consolidação documental: 11/12/2026 — D01–D10 e XSS; sem autorização de implementação.
 Objetivo: orientar o assistente de programação a implementar o projeto com simplicidade, segurança e controle de escopo, uma etapa por vez.
 Status: guia de trabalho. Não substitui as especificações de docs/ e não autoriza programar por conta própria.
 
@@ -39,11 +40,11 @@ Tecnologias e escolhas planejadas:
 - Comunicação: ambos consomem a mesma API Flask por HTTPS, com contratos documentados.
 - Backend: monólito modular Flask, com separação suficiente entre rotas, regras de negócio, acesso a dados e integrações, sem criar camadas inúteis.
 - Banco: PostgreSQL; SQLAlchemy e Alembic para persistência e migrações, conforme o modelo aprovado.
-- Hospedagem inicial do backend: Render gratuita somente para desenvolvimento/testes; produção com serviço sempre ativo, a definir.
-- PostgreSQL gerenciado: avaliar Neon primeiro, ainda sem contratação definitiva.
+- Hospedagem do backend a definir; Render gratuita é opção de testes, sem obrigatoriedade. Produção exige serviço sempre ativo.
+- PostgreSQL gerenciado independente do fornecedor; Neon é candidato, sem contratação ou dependência obrigatória.
 - Backups: automáticos diariamente, com mecanismo, retenção e testes de restauração a definir/documentar.
 - WhatsApp: Meta WhatsApp Cloud API oficial, última fase, dependente de habilitação da conta/número, templates e custos.
-- IA para áudio: avaliar inicialmente a Gemini API, priorizando opção de menor custo e eventual cota/crédito gratuito disponível; não presumir gratuidade nem modelo definitivamente escolhido.
+- IA para áudio: API do Google Gemini escolhida. Modelo específico, limites, custos e infraestrutura serão definidos na integração; não presumir gratuidade.
 Não migrar o frontend público para React, não juntar os dois frontends e não criar uma segunda API apenas por preferência técnica.
 4. Fluxo obrigatório de execução de uma tarefa
 Para cada solicitação recebida do responsável:
@@ -76,23 +77,28 @@ Economia de tokens e cuidado com o código
 - Preferir sessão opaca revogável no servidor, com cookie HttpOnly, Secure em produção, SameSite apropriado e proteção CSRF. Não introduzir JWT por padrão.
 - As rotas no Flask devem autorizar todas as operações, mesmo quando o painel estiver protegido visualmente.
 5.2 Agenda, clientes e serviços
-- Uma única profissional e um serviço por agendamento.
+- Uma profissional e um serviço por agendamento; combinados como Pé e Mão são serviços únicos. Grade de 15 minutos respeita duração real.
 - Solicitações públicas exigem mínimo de 24 horas de antecedência e começam PENDENTES; pedido pendente não ocupa a agenda.
 - Solicitações pendentes podem concorrer pelo mesmo período. Confirmar uma delas exige validação atômica de disponibilidade; as demais pendentes com períodos sobrepostos são recusadas automaticamente, com histórico.
-- Contato prévio com a cliente é obrigatório antes de confirmar; ações devem ter confirmação explícita, com duas etapas via WhatsApp conforme regras específicas.
-- Cadastro administrativo direto pode seguir exceções descritas em REGRAS_NEGOCIO.md.
+- Contato prévio é obrigatório só antes de confirmar, não para recusas. Decisões administrativas manuais no WhatsApp exigem resumo/proposta e segunda autorização; nenhuma escrita ocorre só pela interpretação da IA.
+- Cadastro administrativo direto pode ocorrer com menos de 24h, mantendo disponibilidade e recusa transacional de pendências sobrepostas (REGRAS_NEGOCIO.md RN-012).
 - Atendimentos confirmados passam automaticamente a CONCLUÍDOS após o horário previsto de término, sem implicar comparecimento ou pagamento; Vilma pode corrigir para NÃO COMPARECEU, com histórico.
-- Reagendamento cancela o registro anterior e cria outro, mantendo rastreabilidade.
+- Reagendamento cancela e cria sucessor em uma transação; falha preserva original. Crédito só se transfere explicitamente, para mesma cliente, com origem/valor/data e auditoria preservados, sem nova receita; exceções financeiras continuam pendentes.
 - Serviço desativado não modifica atendimentos já registrados. Preservar preço/duração históricos.
-- Cada solicitação possui um link privado exclusivo e revogável, válido até 30 dias após o atendimento previsto, sem expor dados de terceiros.
+- Cada solicitação possui um link privado exclusivo e revogável, válido até 30 dias após o término previsto, sem expor dados de terceiros.
 - Clientes mantêm indicador ativo (1) / inativo (0), sem exclusão automática de histórico; respeitar políticas aplicáveis da LGPD.
+- Duplicata ativa: cliente + serviço + instante inicial em PENDENTE/CONFIRMADO; telefone é contato, não autenticação. Preservar titularidade histórica e validar reativações, sem transferir dados para outra pessoa.
+- Cliente cancela PENDENTE antes do início; CONFIRMADO com pelo menos 24h. Sem multas nesta versão.
+- Correção de falta por Vilma exige justificativa/auditoria; transição recomendada NAO_COMPARECEU → CONCLUIDO após término, com casos excepcionais em revisão (BANCO_DE_DADOS.md D10).
 5.3 Financeiro
 - Não existe pagamento online, checkout ou gateway neste projeto.
 - Recebimentos são registrados manualmente como PAGO ou PENDENTE, independentes do estado do atendimento; sem pagamentos parciais.
 - Formas de recebimento: Pix, dinheiro, crédito ou débito.
 - Não gerar receita por simples confirmação ou conclusão de agendamento.
 - Garantir idempotência em pagamentos, correções, reembolsos e ações repetidas, com histórico auditável.
-- Despesas e relatórios seguem as definições de REGRAS_NEGOCIO.md.
+- Descontos/acréscimos autorizados exigem justificativa/histórico; separar preço original, valor ajustado e recebido integral.
+- Reembolsos totais/parciais não podem exceder o recebido nem criar dívida automática. Categoria de despesa é personalizável e desativação preserva despesas. Correção de recebimento com devoluções, gratuidade e novos recebimentos após devolução continuam pendentes.
+- Despesas e relatórios seguem REGRAS_NEGOCIO.md RN-020–RN-024.
 6. WhatsApp e automação por áudio — somente na última fase
 Há três números com papéis distintos:
 1. WhatsApp Business atual de Vilma: envia áudios/comandos administrativos ao bot.
@@ -125,6 +131,9 @@ O mesmo backend Flask atende mensagens administrativas e comunicações com clie
 - Todas as interfaces e API em produção usam HTTPS. Configurar CORS, cookies e CSRF segundo a topologia de domínios aprovada.
 - Não expor segredos em código, Git, logs ou variáveis VITE_ do frontend.
 - Minimizar dados pessoais e preservar trilhas de auditoria conforme SEGURANCA.md.
+- Aplicar SEGURANCA.md SEG-XSS-001–SEG-XSS-008 no site, React e Flask: CSP sem execução inline/eval não autorizada, saída contextual, DOM/URLs seguros, validação e cabeçalhos; não tratar HttpOnly/CSRF como prevenção completa de XSS.
+- Recuperação pública de resposta exige contexto validado e prazo, nunca apenas chave idempotente/telefone. Operações web críticas revalidam sessão sob guarda transacional comum com revogação.
+- Propostas de áudio/interativas têm cinco minutos desde emissão local; atraso/reenvio não renova e alterações invalidam confirmações. Logs 90 dias/auditoria 12 meses são propostas; política final de retenção permanece pendente.
 8. Banco de dados, migrações e backups
 - PostgreSQL é a fonte única da verdade. O site público e o painel leem/escrevem por meio da API, nunca conectados diretamente com credenciais administrativas ao banco.
 - Deploy de frontend ou backend não deve apagar dados. Nunca executar drop_all, create_all destrutivo em produção, truncamentos ou recriações automáticas de banco para “corrigir” uma migração.
@@ -133,29 +142,29 @@ O mesmo backend Flask atende mensagens administrativas e comunicações com clie
 - Backups devem ocorrer diariamente e automaticamente; escolher e documentar mecanismo, retenção, segurança e teste de restauração antes da entrada em produção.
 - Separar desenvolvimento e produção, inclusive credenciais e banco. Nunca executar testes destrutivos em produção.
 9. Hospedagem, execução e disponibilidade
-- Vercel: um projeto para frontend/ e outro para paineladm/.
-- Render gratuita: ambiente inicial para testar o Flask; não depender de instância que suspende por inatividade para compromissos de produção, webhooks, processamento de áudio e lembretes.
+- Estratégia de referência na Vercel: um projeto para frontend/ e outro para paineladm/. Hospedagem definitiva é posterior; fornecedores não são requisitos obrigatórios.
+- Render gratuita é candidata para testes, não obrigatória; não depender de instância suspensa por inatividade para produção, webhooks, áudios ou lembretes.
 - Produção: usar hospedagem sempre ativa para API e mecanismo confiável de execução de tarefas, conforme decisão posterior.
 - Neon: primeira opção a avaliar para PostgreSQL; a escolha definitiva e o procedimento de backup ainda dependem de validação.
 - Não instalar filas distribuídas, Redis, Celery ou outros componentes automaticamente; justificar sua adoção conforme necessidade real de confiabilidade/escala.
 - Para produção, utilizar servidor apropriado ao Flask e configurar logs, monitoramento, tratamentos de erro e processo de publicação reversível quando possível.
 10. Etapas do checklist e limites de execução
-Seguir docs/CHECKLIST.md, sem presumir tarefas concluídas:
-Etapa	Entrega principal
-0 — Documentação	Alinhar requisitos, regras, segurança, arquitetura, banco, API e checklist.
-1 — Banco	Esquema, relacionamentos, migrações e testes de integridade.
-2 — Autenticação	Conta única, login local/Google, recuperação, sessão e proteções.
-3 — Serviços e clientes	CRUD e vinculação entre site/painel e API.
-4 — Agendamentos	Solicitações, horários, concorrência, histórico e cancelamento.
-5 — Financeiro	Pagamentos, despesas, reembolsos, relatórios e auditoria.
-6 — Testes e deploy	Testes, publicação, backups e operação principal.
-7 — WhatsApp	Cloud API, alertas, confirmações e lembretes.
-8 — IA por áudio	Transcrição, interpretação, permissões, confirmação e testes.
+Seguir docs/CHECKLIST.md, numeração canônica 0–8. A arquitetura v1 é base aprovada; a consolidação v1.1 aguarda revisão final. Próxima atividade: estudo individual de entidades/atributos/PKs/FKs/relacionamentos; depois elaboração de API.md. Não iniciar banco automaticamente:
+Etapa	Entrega	Critério de conclusão
+0 — Documentação	Consolidar decisões, estudar entidades e depois elaborar API.md	Revisão final e aprovação explícita antes da implementação
+1 — Banco e infraestrutura local	PostgreSQL, modelos e migrações	Persistência e integridade testadas em ambiente separado
+2 — Autenticação	Login local/Google, recuperação, cookies, CSRF e autorização	Sessões, revogação concorrente e acesso testados
+3 — Serviços e clientes	Catálogo, contatos históricos e cadastros	CRUD e reativação/titularidade conforme regras aprovadas
+4 — Solicitações e agenda	Disponibilidade, links, concorrência e estados	Fluxos, recusas, reagendamento e correções testados
+5 — Financeiro e relatórios	Recebimentos, ajustes, despesas, reembolsos e crédito	Exceções definidas; integridade e cálculos testados
+6 — Testes e deploy principal	Segurança, publicação, backups e monitoramento	Núcleo operável e recuperável sem WhatsApp/IA
+7 — WhatsApp operacional	Número dedicado, webhooks, decisões e mensagens	Autorização, deduplicação, tarefas e falhas testadas
+8 — IA por áudio	Gemini, propostas, confirmações e auditoria	Comandos autorizados/testados sem acesso direto ao banco
 
 
 As etapas 7 e 8 são as últimas e não autorizam execução antecipada. A aplicação principal deve funcionar sem WhatsApp e sem IA.
 Condição para marcar tarefas como concluídas
-Uma tarefa somente será marcada como concluída quando:
+Item documental pode ser concluído por texto elaborado/consolidado e revisão objetiva, sem significar código implementado. Aprovação para implementação, desenvolvimento, testes e deploy exigem evidências separadas. Para tarefa de implementação, marcar concluída somente quando:
 - A funcionalidade solicitada existir e respeitar os documentos.
 - Os testes aplicáveis tiverem sido executados, ou os impedimentos estiverem claramente documentados.
 - Não houver alteração não autorizada em outros módulos.
